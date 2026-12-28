@@ -20,7 +20,6 @@ from live_graph_server.schema import validate_batch
 from live_graph_server.settings import chat_base_url, refuse_shared_backend_database, web_dist
 from live_graph_server.store import (
     ensure_schema,
-    get_run,
     get_trace,
     insert_events,
     list_events,
@@ -30,6 +29,7 @@ from live_graph_server.store import (
 )
 
 _RETENTION_SECONDS = 600
+_background_runs: set[asyncio.Task[None]] = set()
 
 
 class RunRequest(BaseModel):
@@ -147,47 +147,10 @@ def create_app() -> FastAPI:
             )
         trace_id = str(uuid4())
         save_run(trace_id, query=body.query, answer=None, citations=[], status="submitted")
-        try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.post(
-                    f"{base.rstrip('/')}/api/v1/chat",
-                    json={"messages": [{"role": "user", "content": body.query}]},
-                    headers={"X-Request-ID": trace_id},
-                )
-        except httpx.HTTPError as exc:
-            save_run(
-                trace_id,
-                query=body.query,
-                answer=None,
-                citations=[],
-                status="backend_unreachable",
-            )
-            raise HTTPException(status_code=503, detail="Local chat API is unreachable.") from exc
-        if response.status_code >= 400:
-            save_run(
-                trace_id,
-                query=body.query,
-                answer=None,
-                citations=[],
-                status=f"backend_{response.status_code}",
-            )
-            raise HTTPException(status_code=502, detail="Local chat API rejected the run.")
-        payload = response.json()
-        citations = payload.get("citations") if isinstance(payload.get("citations"), list) else []
-        answer = payload.get("content") if isinstance(payload.get("content"), str) else None
-        save_run(
-            trace_id,
-            query=body.query,
-            answer=answer,
-            citations=citations,
-            status="completed",
-        )
-        return {
-            "trace_id": trace_id,
-            "answer": answer,
-            "citations": citations,
-            "run": get_run(trace_id),
-        }
+        task = asyncio.create_task(_finish_run(trace_id, body.query, base))
+        _background_runs.add(task)
+        task.add_done_callback(_background_runs.discard)
+        return {"trace_id": trace_id, "status": "submitted"}
 
     index = web_dist() / "index.html"
     if index.is_file():
@@ -217,3 +180,30 @@ def _parse_last_event_id(value: str | None) -> int | None:
 def _trace_complete(events: list[dict[str, Any]]) -> bool:
     types = {event.get("event_type") for event in events}
     return "generation_completed" in types or "trace_failed" in types
+
+
+async def _finish_run(trace_id: str, query: str, base: str) -> None:
+    """Store the chat result after POST /runs has already returned the trace id."""
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{base.rstrip('/')}/api/v1/chat",
+                json={"messages": [{"role": "user", "content": query}]},
+                headers={"X-Request-ID": trace_id},
+            )
+    except httpx.HTTPError:
+        save_run(trace_id, query=query, answer=None, citations=[], status="backend_unreachable")
+        return
+    if response.status_code >= 400:
+        save_run(
+            trace_id,
+            query=query,
+            answer=None,
+            citations=[],
+            status=f"backend_{response.status_code}",
+        )
+        return
+    payload = response.json()
+    citations = payload.get("citations") if isinstance(payload.get("citations"), list) else []
+    answer = payload.get("content") if isinstance(payload.get("content"), str) else None
+    save_run(trace_id, query=query, answer=answer, citations=citations, status="completed")

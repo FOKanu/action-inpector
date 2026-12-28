@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -193,10 +195,66 @@ def test_runs_store_developer_query_only_in_inspector_db(
     assert response.status_code == 200
     body = response.json()
     trace_id = body["trace_id"]
+    assert body["status"] == "submitted"
+    assert "answer" not in body
+    run = _wait_for_run(client, trace_id, "completed")
     assert captured["url"] == "http://127.0.0.1:8002/api/v1/chat"
     assert captured["headers"] == {"X-Request-ID": trace_id}
-    assert body["answer"] == "The library is in building A."
-    detail = client.get(f"/traces/{trace_id}")
-    assert detail.status_code == 200
-    assert detail.json()["run"]["query"] == "Where is the library?"
-    assert detail.json()["run"]["answer"] == "The library is in building A."
+    assert run["query"] == "Where is the library?"
+    assert run["answer"] == "The library is in building A."
+
+
+def test_runs_return_before_a_slow_chat_call_finishes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Response:
+        status_code = 200
+
+        def json(self) -> dict[str, object]:
+            return {"content": "Register by the published date.", "citations": []}
+
+    class _Client:
+        def __init__(self, timeout: float) -> None:
+            return None
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def post(
+            self, url: str, json: dict[str, object], headers: dict[str, str]
+        ) -> _Response:
+            await asyncio.sleep(0.8)
+            return _Response()
+
+    monkeypatch.setenv("INFOHUB_CHAT_BASE_URL", "http://127.0.0.1:8002")
+    monkeypatch.setattr("live_graph_server.app.httpx.AsyncClient", _Client)
+    started = time.perf_counter()
+    response = client.post("/runs", json={"query": "When do I re-register?"})
+    elapsed = time.perf_counter() - started
+    assert response.status_code == 200
+    assert elapsed < 0.5
+    body = response.json()
+    assert body["status"] == "submitted"
+    pending = client.get(f"/traces/{body['trace_id']}")
+    assert pending.status_code == 200
+    assert pending.json()["run"]["status"] == "submitted"
+    assert pending.json()["run"]["answer"] is None
+    stored = _wait_for_run(client, body["trace_id"], "completed")
+    assert stored["answer"] == "Register by the published date."
+
+
+def _wait_for_run(client: TestClient, trace_id: str, status: str) -> dict[str, object]:
+    deadline = time.perf_counter() + 3
+    last: dict[str, object] | None = None
+    while time.perf_counter() < deadline:
+        detail = client.get(f"/traces/{trace_id}")
+        assert detail.status_code == 200
+        run = detail.json()["run"]
+        last = run
+        if isinstance(run, dict) and run.get("status") == status:
+            return run
+        time.sleep(0.05)
+    raise AssertionError(last)
