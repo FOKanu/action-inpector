@@ -2,7 +2,9 @@
 
 Development-only retrieval inspector. It is not part of the Info Hub production backend or web app.
 
-The backend never imports, calls, or depends on this folder. It only posts trace batches when `RETRIEVAL_TRACE_SINK_URL` is set.
+The Info Hub backend never imports, calls, or depends on this repository. It only posts trace batches when `RETRIEVAL_TRACE_SINK_URL` is set.
+
+The backend event schema is the source of truth. `schema/trace-event.v1.json` is the export copied from Info Hub commit `bffc515f38e746edac664172d3655d3247cd47c6`.
 
 ## Isolation
 
@@ -18,11 +20,10 @@ D8 compares two stored traces. D9 is the Vite, TypeScript, and Cytoscape UI in `
 
 `POST /ingest` accepts the backend JSON array batches. Events stay in the inspector database for 24 hours. Payloads that contain `question`, `answer`, `search_query`, `prompt`, `history`, or user identifiers are rejected.
 
-Export the schema from the backend:
+To refresh the copy, export it from the Info Hub backend and replace `schema/trace-event.v1.json`:
 
 ```bash
-cd backend
-uv run python -m infohub.core.export_trace_schema ../live_graph/schema/trace-event.v1.json
+uv run python -m infohub.core.export_trace_schema trace-event.v1.json
 ```
 
 ## Layout
