@@ -86,7 +86,9 @@ function createBoard(parent: HTMLElement, name: string) {
     }
   });
   range.addEventListener("input", () => {
-    showEvent(Number(range.value));
+    const index = Number(range.value);
+    showEvent(index);
+    void draw(select.value, events[index]?.sequence);
   });
 
   async function load(traceId: string): Promise<void> {
@@ -97,8 +99,12 @@ function createBoard(parent: HTMLElement, name: string) {
     events = [...detail.events].sort((left, right) => left.sequence - right.sequence);
     renderRun(run, detail.run);
     renderTimeline();
-    showEvent(events.length - 1);
-    await draw(traceId);
+    if (events.length === 0) {
+      await draw(traceId);
+    } else {
+      showEvent(events.length - 1);
+      await draw(traceId, events[events.length - 1]?.sequence);
+    }
     void watchRun(traceId, stream.signal);
     void streamEvents(traceId, null, (event) => {
       if (events.some((item) => item.event_id === event.event_id)) {
@@ -108,7 +114,7 @@ function createBoard(parent: HTMLElement, name: string) {
       events.sort((left, right) => left.sequence - right.sequence);
       renderTimeline();
       showEvent(events.length - 1);
-      void draw(traceId);
+      void draw(traceId, events.at(-1)?.sequence);
     }, stream.signal).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") {
         return;
@@ -141,6 +147,7 @@ function createBoard(parent: HTMLElement, name: string) {
       item.addEventListener("click", () => {
         range.value = String(index);
         showEvent(index);
+        void draw(select.value, event.sequence);
       });
       list.append(item);
     });
@@ -177,10 +184,10 @@ function createBoard(parent: HTMLElement, name: string) {
     evidence.textContent = JSON.stringify(eventPayload(event), null, 2);
   }
 
-  async function draw(traceId: string): Promise<void> {
+  async function draw(traceId: string, throughSequence?: number): Promise<void> {
     let view: GraphView;
     try {
-      view = await getGraph(traceId);
+      view = await getGraph(traceId, throughSequence);
     } catch (error) {
       if (!(error instanceof MissingGraphError)) {
         evidence.textContent = error instanceof Error ? error.message : "Graph failed.";

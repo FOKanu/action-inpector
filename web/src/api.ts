@@ -24,8 +24,16 @@ export class MissingGraphError extends Error {
   }
 }
 
-export async function getGraph(traceId: string): Promise<GraphView> {
-  const response = await fetch(`/traces/${encodeURIComponent(traceId)}/graph`);
+export async function getGraph(
+  traceId: string,
+  throughSequence?: number,
+): Promise<GraphView> {
+  const params = new URLSearchParams();
+  if (throughSequence !== undefined) {
+    params.set("through_sequence", String(throughSequence));
+  }
+  const query = params.size > 0 ? `?${params.toString()}` : "";
+  const response = await fetch(`/traces/${encodeURIComponent(traceId)}/graph${query}`);
   if (response.status === 404) {
     throw new MissingGraphError();
   }

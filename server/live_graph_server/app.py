@@ -134,8 +134,12 @@ def create_app() -> FastAPI:
         return StreamingResponse(stream(), media_type="text/event-stream")
 
     @app.get("/traces/{trace_id}/graph")
-    def trace_graph(trace_id: str) -> dict[str, Any]:
+    def trace_graph(trace_id: str, through_sequence: int | None = None) -> dict[str, Any]:
+        if through_sequence is not None and through_sequence < 0:
+            raise HTTPException(status_code=400, detail="through_sequence must be a sequence.")
         events = list_events(trace_id)
+        if through_sequence is not None:
+            events = [event for event in events if int(event["sequence"]) <= through_sequence]
         if not events:
             raise HTTPException(status_code=404, detail="Unknown trace.")
         return build_graph(events)

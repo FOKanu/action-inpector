@@ -271,6 +271,29 @@ def test_sse_stays_open_while_a_submitted_run_has_no_events(client: TestClient) 
     assert "event: end" in "".join(body)
 
 
+def test_graph_through_sequence_stops_before_rerank(client: TestClient) -> None:
+    trace_id = f"replay-{uuid4()}"
+    batch = [
+        _event(trace_id, 0, "retrieval_started", {"channel": "dense", "limit": 30}),
+        _event(
+            trace_id,
+            1,
+            "reranking_completed",
+            {"output": [{"chunk_id": "c1", "kept": True, "score": 0.8}]},
+        ),
+    ]
+    stored = client.post("/ingest", json=batch)
+    assert stored.status_code == 200
+    early = client.get(f"/traces/{trace_id}/graph", params={"through_sequence": 0})
+    assert early.status_code == 200
+    early_kinds = {node.get("kind") for node in early.json()["nodes"]}
+    assert "channel" in early_kinds
+    assert "chunk" not in early_kinds
+    full = client.get(f"/traces/{trace_id}/graph")
+    assert full.status_code == 200
+    assert any(node.get("chunk_id") == "c1" for node in full.json()["nodes"])
+
+
 def test_ui_mount_does_not_hide_health(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
