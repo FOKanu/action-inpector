@@ -1,0 +1,184 @@
+"""Replay, SSE, and graph tests built only from stored events."""
+
+from __future__ import annotations
+
+import os
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from live_graph_server.app import create_app
+from live_graph_server.graph import build_graph
+from live_graph_server.store import ensure_schema
+
+
+def _event(
+    trace_id: str, sequence: int, event_type: str, payload: dict[str, object]
+) -> dict[str, object]:
+    return {
+        "schema_version": "1.0",
+        "event_id": str(uuid4()),
+        "trace_id": trace_id,
+        "sequence": sequence,
+        "timestamp": "2026-12-28T15:00:00Z",
+        "stage": "retrieval",
+        "event_type": event_type,
+        "status": "completed",
+        "duration_ms": 1.0,
+        "payload": payload,
+    }
+
+
+def test_graph_uses_only_stored_candidates_and_marks_excluded() -> None:
+    events = [
+        _event(
+            "t1",
+            0,
+            "candidate_batch",
+            {
+                "channel": "dense",
+                "candidates": [
+                    {"chunk_id": "c1", "document_id": "KB-1", "heading": "A", "rank": 1},
+                    {"chunk_id": "c2", "document_id": "KB-2", "heading": "B", "rank": 2},
+                ],
+            },
+        ),
+        _event(
+            "t1",
+            1,
+            "context_assembled",
+            {"passages": [{"chunk_id": "c1", "document_id": "KB-1"}]},
+        ),
+    ]
+    graph = build_graph(events)
+    chunks = {node["chunk_id"]: node for node in graph["nodes"] if node.get("kind") == "chunk"}
+    assert chunks["c1"]["excluded"] is False
+    assert chunks["c2"]["excluded"] is True
+    kinds = {edge["kind"] for edge in graph["edges"]}
+    assert "graph_expanded" not in kinds
+
+
+def test_graph_marks_rerank_rejects_as_excluded() -> None:
+    graph = build_graph(
+        [
+            _event(
+                "t1",
+                0,
+                "reranking_completed",
+                {
+                    "output": [
+                        {"chunk_id": "kept-1", "kept": True, "score": 0.8},
+                        {"chunk_id": "dropped-1", "kept": False, "score": 0.1},
+                    ]
+                },
+            )
+        ]
+    )
+    chunks = {node["chunk_id"]: node for node in graph["nodes"] if node.get("kind") == "chunk"}
+    assert chunks["kept-1"]["excluded"] is False
+    assert chunks["dropped-1"]["excluded"] is True
+    assert chunks["dropped-1"]["exclusion"] == "rerank_rejected"
+
+
+def test_graph_does_not_invent_hops_without_graph_expanded() -> None:
+    graph = build_graph(
+        [
+            _event(
+                "t1",
+                0,
+                "candidate_batch",
+                {
+                    "channel": "dense",
+                    "candidates": [{"chunk_id": "c1", "document_id": "KB-1", "rank": 1}],
+                },
+            )
+        ]
+    )
+    assert all(edge["kind"] != "graph_expanded" for edge in graph["edges"])
+
+
+@pytest.fixture
+def client() -> TestClient:
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is required for inspector storage tests.")
+    ensure_schema()
+    with TestClient(create_app()) as test_client:
+        yield test_client
+
+
+def test_sse_replays_from_last_event_id(client: TestClient) -> None:
+    trace_id = f"sse-{uuid4()}"
+    batch = [
+        _event(trace_id, 0, "query_received", {"length_chars": 4, "has_history": False}),
+        _event(trace_id, 1, "generation_completed", {"cited_ids": ["KB-1"]}),
+    ]
+    stored = client.post("/ingest", json=batch)
+    assert stored.status_code == 200
+    with client.stream(
+        "GET", f"/traces/{trace_id}/events", headers={"Last-Event-ID": "0"}
+    ) as response:
+        assert response.status_code == 200
+        body = "".join(response.iter_text())
+    assert "id: 1" in body
+    assert "id: 0" not in body
+    graph = client.get(f"/traces/{trace_id}/graph")
+    assert graph.status_code == 200
+    detail = client.get(f"/traces/{trace_id}")
+    assert detail.status_code == 200
+    assert detail.json()["query"] is None
+    assert detail.json()["answer"] is None
+
+
+def test_runs_refuse_when_chat_url_is_unset(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("INFOHUB_CHAT_BASE_URL", raising=False)
+    response = client.post("/runs", json={"query": "Where is the library?"})
+    assert response.status_code == 503
+
+
+def test_runs_store_developer_query_only_in_inspector_db(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _Response:
+        status_code = 200
+
+        def json(self) -> dict[str, object]:
+            return {
+                "content": "The library is in building A.",
+                "citations": [{"document_id": "KB-LIB-001", "title": "Library"}],
+            }
+
+    class _Client:
+        def __init__(self, timeout: float) -> None:
+            captured["timeout"] = timeout
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def post(
+            self, url: str, json: dict[str, object], headers: dict[str, str]
+        ) -> _Response:
+            captured["url"] = url
+            captured["json"] = json
+            captured["headers"] = headers
+            return _Response()
+
+    monkeypatch.setenv("INFOHUB_CHAT_BASE_URL", "http://127.0.0.1:8002")
+    monkeypatch.setattr("live_graph_server.app.httpx.AsyncClient", _Client)
+    response = client.post("/runs", json={"query": "Where is the library?"})
+    assert response.status_code == 200
+    body = response.json()
+    trace_id = body["trace_id"]
+    assert captured["url"] == "http://127.0.0.1:8002/api/v1/chat"
+    assert captured["headers"] == {"X-Request-ID": trace_id}
+    assert body["answer"] == "The library is in building A."
+    detail = client.get(f"/traces/{trace_id}")
+    assert detail.status_code == 200
+    assert detail.json()["run"]["query"] == "Where is the library?"
+    assert detail.json()["run"]["answer"] == "The library is in building A."

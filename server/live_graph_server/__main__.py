@@ -10,7 +10,7 @@ from live_graph_server.settings import bind_host, bind_port
 
 def main() -> None:
     host = bind_host()
-    # Compose publishes 127.0.0.1:8090 even when the process listens on 0.0.0.0 inside the container.
+    # Compose publishes 127.0.0.1:8090 even if the process listens on 0.0.0.0.
     if host == "0.0.0.0" and not _in_container():
         raise RuntimeError("live_graph refuses 0.0.0.0 outside Compose.")
     uvicorn.run(create_app(), host=host, port=bind_port(), log_level="info")

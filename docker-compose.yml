@@ -25,11 +25,13 @@ services:
   server:
     profiles: ["server"]
     build:
-      context: ./server
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: server/Dockerfile
     environment:
       DATABASE_URL: postgresql://${LIVE_GRAPH_POSTGRES_USER:-livegraph}:${LIVE_GRAPH_POSTGRES_PASSWORD:-livegraph}@db:5432/${LIVE_GRAPH_POSTGRES_DB:-livegraph}
       INFOHUB_DATABASE_URL: ${INFOHUB_DATABASE_URL:-}
+      INFOHUB_CHAT_BASE_URL: ${INFOHUB_CHAT_BASE_URL:-}
+      LIVE_GRAPH_SCHEMA_PATH: /app/schema/trace-event.v1.json
       LIVE_GRAPH_HOST: "0.0.0.0"
       LIVE_GRAPH_PORT: "8090"
     ports:

@@ -45,3 +45,7 @@ def bind_host() -> str:
 
 def bind_port() -> int:
     return int(os.environ.get("LIVE_GRAPH_PORT", "8090"))
+
+
+def chat_base_url() -> str:
+    return os.environ.get("INFOHUB_CHAT_BASE_URL", "").strip()

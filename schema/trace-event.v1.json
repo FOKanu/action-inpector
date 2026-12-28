@@ -1,0 +1,84 @@
+{
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "event_id": {
+      "title": "Event Id",
+      "type": "string"
+    },
+    "trace_id": {
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "sequence": {
+      "minimum": 0,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "timestamp": {
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "stage": {
+      "title": "Stage",
+      "type": "string"
+    },
+    "event_type": {
+      "enum": [
+        "query_received",
+        "query_routed",
+        "retrieval_started",
+        "retrieval_completed",
+        "candidate_batch",
+        "fusion_completed",
+        "graph_expanded",
+        "reranking_completed",
+        "context_assembled",
+        "generation_completed",
+        "trace_failed"
+      ],
+      "title": "Event Type",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "duration_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Duration Ms"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    }
+  },
+  "required": [
+    "event_id",
+    "trace_id",
+    "sequence",
+    "timestamp",
+    "stage",
+    "event_type",
+    "status"
+  ],
+  "title": "TraceEvent",
+  "type": "object"
+}

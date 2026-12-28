@@ -1,18 +1,214 @@
-"""Inspector HTTP API skeleton. Ingest and replay land in later steps."""
+"""Inspector HTTP API. Query text is stored only for inspector-submitted runs."""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+from uuid import uuid4
 
-from live_graph_server.settings import refuse_shared_backend_database
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from live_graph_server.graph import build_graph
+from live_graph_server.schema import validate_batch
+from live_graph_server.settings import chat_base_url, refuse_shared_backend_database
+from live_graph_server.store import (
+    ensure_schema,
+    get_run,
+    get_trace,
+    insert_events,
+    list_events,
+    list_traces,
+    purge_expired,
+    save_run,
+)
+
+_RETENTION_SECONDS = 600
+
+
+class RunRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=4000)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    refuse_shared_backend_database()
+    ensure_schema()
+    purge_expired()
+    task = asyncio.create_task(_retention_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 def create_app() -> FastAPI:
     refuse_shared_backend_database()
-    app = FastAPI(title="Info Hub live_graph inspector", docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="Info Hub live_graph inspector",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.post("/ingest")
+    async def ingest(request: Request) -> dict[str, int]:
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Ingest body must be JSON.") from exc
+        try:
+            events = validate_batch(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        stored = insert_events(events)
+        return {"accepted": len(events), "stored": stored}
+
+    @app.get("/traces")
+    def traces() -> dict[str, Any]:
+        return {"traces": list_traces()}
+
+    @app.get("/traces/{trace_id}")
+    def trace_detail(trace_id: str) -> dict[str, Any]:
+        detail = get_trace(trace_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Unknown trace.")
+        run = detail.get("run")
+        if run is None:
+            detail["answer"] = None
+            detail["citations"] = []
+            detail["query"] = None
+        return detail
+
+    @app.get("/traces/{trace_id}/events")
+    async def trace_events(
+        trace_id: str,
+        last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    ) -> StreamingResponse:
+        after = _parse_last_event_id(last_event_id)
+
+        async def stream() -> AsyncIterator[str]:
+            cursor = after
+            idle_rounds = 0
+            sent = False
+            while idle_rounds < 25:
+                events = list_events(trace_id, after_sequence=cursor)
+                if events:
+                    idle_rounds = 0
+                    sent = True
+                    for event in events:
+                        sequence = int(event["sequence"])
+                        cursor = sequence
+                        yield (
+                            f"id: {sequence}\n"
+                            f"event: {event['event_type']}\n"
+                            f"data: {json.dumps(event)}\n\n"
+                        )
+                    if _trace_complete(list_events(trace_id)):
+                        break
+                else:
+                    idle_rounds += 1
+                    # A finished trace has no further events. Close after a short quiet period.
+                    if sent and idle_rounds >= 3:
+                        break
+                    await asyncio.sleep(0.2)
+            yield "event: end\ndata: {}\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.get("/traces/{trace_id}/graph")
+    def trace_graph(trace_id: str) -> dict[str, Any]:
+        events = list_events(trace_id)
+        if not events:
+            raise HTTPException(status_code=404, detail="Unknown trace.")
+        return build_graph(events)
+
+    @app.post("/runs")
+    async def submit_run(body: RunRequest) -> dict[str, Any]:
+        base = chat_base_url()
+        if not base:
+            raise HTTPException(
+                status_code=503,
+                detail="INFOHUB_CHAT_BASE_URL is not set. Recheck the live chat port first.",
+            )
+        trace_id = str(uuid4())
+        save_run(trace_id, query=body.query, answer=None, citations=[], status="submitted")
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(
+                    f"{base.rstrip('/')}/api/v1/chat",
+                    json={"messages": [{"role": "user", "content": body.query}]},
+                    headers={"X-Request-ID": trace_id},
+                )
+        except httpx.HTTPError as exc:
+            save_run(
+                trace_id,
+                query=body.query,
+                answer=None,
+                citations=[],
+                status="backend_unreachable",
+            )
+            raise HTTPException(status_code=503, detail="Local chat API is unreachable.") from exc
+        if response.status_code >= 400:
+            save_run(
+                trace_id,
+                query=body.query,
+                answer=None,
+                citations=[],
+                status=f"backend_{response.status_code}",
+            )
+            raise HTTPException(status_code=502, detail="Local chat API rejected the run.")
+        payload = response.json()
+        citations = payload.get("citations") if isinstance(payload.get("citations"), list) else []
+        answer = payload.get("content") if isinstance(payload.get("content"), str) else None
+        save_run(
+            trace_id,
+            query=body.query,
+            answer=answer,
+            citations=citations,
+            status="completed",
+        )
+        return {
+            "trace_id": trace_id,
+            "answer": answer,
+            "citations": citations,
+            "run": get_run(trace_id),
+        }
+
     return app
+
+
+async def _retention_loop() -> None:
+    while True:
+        await asyncio.sleep(_RETENTION_SECONDS)
+        purge_expired()
+
+
+def _parse_last_event_id(value: str | None) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Last-Event-ID must be a sequence.") from exc
+    if parsed < 0:
+        raise HTTPException(status_code=400, detail="Last-Event-ID must be a sequence.")
+    return parsed
+
+
+def _trace_complete(events: list[dict[str, Any]]) -> bool:
+    types = {event.get("event_type") for event in events}
+    return "generation_completed" in types or "trace_failed" in types
