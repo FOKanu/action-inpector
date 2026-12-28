@@ -12,11 +12,12 @@ from uuid import uuid4
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from live_graph_server.graph import build_graph
 from live_graph_server.schema import validate_batch
-from live_graph_server.settings import chat_base_url, refuse_shared_backend_database
+from live_graph_server.settings import chat_base_url, refuse_shared_backend_database, web_dist
 from live_graph_server.store import (
     ensure_schema,
     get_run,
@@ -187,6 +188,10 @@ def create_app() -> FastAPI:
             "citations": citations,
             "run": get_run(trace_id),
         }
+
+    index = web_dist() / "index.html"
+    if index.is_file():
+        app.mount("/", StaticFiles(directory=index.parent, html=True), name="ui")
 
     return app
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -127,6 +128,23 @@ def test_sse_replays_from_last_event_id(client: TestClient) -> None:
     assert detail.status_code == 200
     assert detail.json()["query"] is None
     assert detail.json()["answer"] is None
+
+
+def test_ui_mount_does_not_hide_health(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is required for inspector storage tests.")
+    dist = tmp_path
+    (dist / "index.html").write_text("<!doctype html><title>inspector</title>", encoding="utf-8")
+    monkeypatch.setenv("LIVE_GRAPH_WEB_DIST", str(dist))
+    ensure_schema()
+    with TestClient(create_app()) as mounted:
+        health = mounted.get("/health")
+        page = mounted.get("/")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert "inspector" in page.text
 
 
 def test_runs_refuse_when_chat_url_is_unset(

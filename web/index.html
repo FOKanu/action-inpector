@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>live_graph inspector</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>live_graph inspector</h1>
+      <p>Loopback only. Comparison reads two stored traces.</p>
+    </header>
+    <form id="run-form">
+      <label>
+        Developer query
+        <input name="query" required maxlength="4000" />
+      </label>
+      <button type="submit">Submit run</button>
+      <p id="run-status" role="status"></p>
+    </form>
+    <label class="compare-toggle">
+      <input id="compare" type="checkbox" />
+      Compare two stored traces
+    </label>
+    <div id="boards" class="boards"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

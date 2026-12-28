@@ -12,7 +12,7 @@ The backend never imports, calls, or depends on this folder. It only posts trace
 - Server bind: `127.0.0.1` only
 - Startup refuses to run if `DATABASE_URL` equals the Info Hub backend database URL
 
-D8 (comparison mode), D9 (UI stack), and D10 (access method) are still open. This inspector does not lock those choices.
+D8 compares two stored traces. D9 is the Vite, TypeScript, and Cytoscape UI in `web/`. D10 is loopback on HERMIONE, opened from a Mac with an SSH local forward. See `DEC-034`.
 
 ## Trace ingest
 
@@ -30,7 +30,7 @@ uv run python -m infohub.core.export_trace_schema ../live_graph/schema/trace-eve
 | Path | Role |
 | --- | --- |
 | `server/` | Inspector API |
-| `web/` | Inspector UI placeholder until D9 is confirmed |
+| `web/` | Vite, TypeScript, and Cytoscape UI. The API serves `web/dist` |
 | `db/` | Inspector database init |
 | `schema/` | Trace-event JSON Schema exported from the backend |
 | `docker-compose.yml` | Isolated Compose project |
@@ -41,7 +41,7 @@ uv run python -m infohub.core.export_trace_schema ../live_graph/schema/trace-eve
 - `GET /traces`, `GET /traces/{id}`, `GET /traces/{id}/events`, `GET /traces/{id}/graph`
 - `POST /runs` submits a developer query to the local chat API with `X-Request-ID`
 
-Comparison mode stays off until D8 is confirmed.
+The UI can place two stored traces side by side. That view does not change `/api/v1/chat`.
 
 ## Start
 
@@ -61,3 +61,24 @@ uv run python -m live_graph_server
 ```
 
 Set `INFOHUB_CHAT_BASE_URL` only after rechecking the live chat port.
+
+## UI
+
+From `live_graph/web/`:
+
+```bash
+npm run typecheck
+npm run build
+```
+
+`npm run dev` stays on `127.0.0.1` and does not open a browser. The production page is served by the inspector at `http://127.0.0.1:8090/` after the build.
+
+## Mac access
+
+On the Mac, forward the loopback inspector. Replace the placeholders. Do not put a private key path in this file.
+
+```bash
+ssh -L 8090:127.0.0.1:8090 <user>@<hermione-host>
+```
+
+Then open `http://127.0.0.1:8090/` on the Mac. Do not publish this port with Tailscale serve.

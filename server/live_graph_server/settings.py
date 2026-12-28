@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 
@@ -49,3 +50,10 @@ def bind_port() -> int:
 
 def chat_base_url() -> str:
     return os.environ.get("INFOHUB_CHAT_BASE_URL", "").strip()
+
+
+def web_dist() -> Path:
+    override = os.environ.get("LIVE_GRAPH_WEB_DIST", "").strip()
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[2] / "web" / "dist"
