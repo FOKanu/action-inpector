@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -12,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from live_graph_server.app import create_app
 from live_graph_server.graph import build_graph
-from live_graph_server.store import ensure_schema
+from live_graph_server.store import ensure_schema, save_run
 
 
 def _event(
@@ -130,6 +131,46 @@ def test_sse_replays_from_last_event_id(client: TestClient) -> None:
     assert detail.status_code == 200
     assert detail.json()["query"] is None
     assert detail.json()["answer"] is None
+
+
+def test_sse_stays_open_while_a_submitted_run_has_no_events(client: TestClient) -> None:
+    trace_id = f"live-{uuid4()}"
+    save_run(
+        trace_id,
+        query="When do I re-register?",
+        answer=None,
+        citations=[],
+        status="submitted",
+    )
+    listed = client.get("/traces")
+    assert listed.status_code == 200
+    assert any(item["trace_id"] == trace_id for item in listed.json()["traces"])
+
+    body: list[str] = []
+
+    def read() -> None:
+        with client.stream("GET", f"/traces/{trace_id}/events") as response:
+            assert response.status_code == 200
+            for chunk in response.iter_text():
+                body.append(chunk)
+                if "event: end" in "".join(body):
+                    return
+
+    worker = threading.Thread(target=read)
+    worker.start()
+    worker.join(6)
+    assert worker.is_alive()
+    assert "event: end" not in "".join(body)
+    save_run(
+        trace_id,
+        query="When do I re-register?",
+        answer=None,
+        citations=[],
+        status="completed",
+    )
+    worker.join(3)
+    assert not worker.is_alive()
+    assert "event: end" in "".join(body)
 
 
 def test_ui_mount_does_not_hide_health(

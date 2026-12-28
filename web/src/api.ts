@@ -17,15 +17,27 @@ export async function getTrace(traceId: string): Promise<TraceDetail> {
   return (await response.json()) as TraceDetail;
 }
 
+export class MissingGraphError extends Error {
+  constructor() {
+    super("Graph is not ready.");
+    this.name = "MissingGraphError";
+  }
+}
+
 export async function getGraph(traceId: string): Promise<GraphView> {
   const response = await fetch(`/traces/${encodeURIComponent(traceId)}/graph`);
+  if (response.status === 404) {
+    throw new MissingGraphError();
+  }
   if (!response.ok) {
     throw new Error(`Graph ${traceId} failed (${response.status}).`);
   }
   return (await response.json()) as GraphView;
 }
 
-export async function submitRun(query: string): Promise<{ trace_id: string }> {
+export async function submitRun(
+  query: string,
+): Promise<{ trace_id: string; status: string }> {
   const response = await fetch("/runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -34,7 +46,7 @@ export async function submitRun(query: string): Promise<{ trace_id: string }> {
   if (!response.ok) {
     throw new Error(`Run failed (${response.status}).`);
   }
-  return (await response.json()) as { trace_id: string };
+  return (await response.json()) as { trace_id: string; status: string };
 }
 
 export async function streamEvents(

@@ -20,6 +20,7 @@ from live_graph_server.schema import validate_batch
 from live_graph_server.settings import chat_base_url, refuse_shared_backend_database, web_dist
 from live_graph_server.store import (
     ensure_schema,
+    get_run,
     get_trace,
     insert_events,
     list_events,
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
     @app.get("/traces/{trace_id}/events")
     async def trace_events(
         trace_id: str,
+        request: Request,
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     ) -> StreamingResponse:
         after = _parse_last_event_id(last_event_id)
@@ -105,7 +107,9 @@ def create_app() -> FastAPI:
             cursor = after
             idle_rounds = 0
             sent = False
-            while idle_rounds < 25:
+            while True:
+                if await request.is_disconnected():
+                    return
                 events = list_events(trace_id, after_sequence=cursor)
                 if events:
                     idle_rounds = 0
@@ -122,10 +126,9 @@ def create_app() -> FastAPI:
                         break
                 else:
                     idle_rounds += 1
-                    # A finished trace has no further events. Close after a short quiet period.
-                    if sent and idle_rounds >= 3:
+                    if _stream_should_close(trace_id, sent=sent, idle_rounds=idle_rounds):
                         break
-                    await asyncio.sleep(0.2)
+                await asyncio.sleep(0.2)
             yield "event: end\ndata: {}\n\n"
 
         return StreamingResponse(stream(), media_type="text/event-stream")
@@ -180,6 +183,18 @@ def _parse_last_event_id(value: str | None) -> int | None:
 def _trace_complete(events: list[dict[str, Any]]) -> bool:
     types = {event.get("event_type") for event in events}
     return "generation_completed" in types or "trace_failed" in types
+
+
+def _stream_should_close(trace_id: str, *, sent: bool, idle_rounds: int) -> bool:
+    """Keep a submitted run open until the stored run finishes or the client leaves."""
+    run = get_run(trace_id)
+    if run is not None and run.get("status") == "submitted":
+        return False
+    if run is not None and run.get("status") != "completed":
+        return True
+    if run is not None:
+        return idle_rounds >= 3
+    return (sent and idle_rounds >= 3) or idle_rounds >= 25
 
 
 async def _finish_run(trace_id: str, query: str, base: str) -> None:

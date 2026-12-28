@@ -1,7 +1,14 @@
-import { getGraph, getTrace, listTraces, streamEvents, submitRun } from "./api";
+import {
+  getGraph,
+  getTrace,
+  listTraces,
+  MissingGraphError,
+  streamEvents,
+  submitRun,
+} from "./api";
 import { mountGraph } from "./graphView";
 import { summarize } from "./metrics";
-import type { GraphNode, TraceEvent, TraceSummary } from "./types";
+import type { GraphNode, GraphView, TraceEvent, TraceSummary } from "./types";
 
 const boards = document.querySelector<HTMLElement>("#boards");
 const compare = document.querySelector<HTMLInputElement>("#compare");
@@ -28,7 +35,7 @@ runForm.addEventListener("submit", (event) => {
   runStatus.textContent = "Submitting…";
   void submitRun(query.trim())
     .then(async (body) => {
-      runStatus.textContent = `Stored run ${body.trace_id}`;
+      runStatus.textContent = `Submitted ${body.trace_id}`;
       await refreshLists(body.trace_id);
       await panels[0].load(body.trace_id);
     })
@@ -92,8 +99,8 @@ function createBoard(parent: HTMLElement, name: string) {
     renderTimeline();
     showEvent(events.length - 1);
     await draw(traceId);
-    const cursor = events.at(-1)?.sequence ?? null;
-    void streamEvents(traceId, cursor, (event) => {
+    void watchRun(traceId, stream.signal);
+    void streamEvents(traceId, null, (event) => {
       if (events.some((item) => item.event_id === event.event_id)) {
         return;
       }
@@ -107,6 +114,22 @@ function createBoard(parent: HTMLElement, name: string) {
         return;
       }
     });
+  }
+
+  async function watchRun(traceId: string, signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      const detail = await getTrace(traceId);
+      if (signal.aborted) {
+        return;
+      }
+      renderRun(run, detail.run);
+      if (!detail.run || detail.run.status !== "submitted") {
+        return;
+      }
+      await new Promise((resolve) => {
+        setTimeout(resolve, 400);
+      });
+    }
   }
 
   function renderTimeline(): void {
@@ -155,7 +178,16 @@ function createBoard(parent: HTMLElement, name: string) {
   }
 
   async function draw(traceId: string): Promise<void> {
-    const view = await getGraph(traceId);
+    let view: GraphView;
+    try {
+      view = await getGraph(traceId);
+    } catch (error) {
+      if (!(error instanceof MissingGraphError)) {
+        evidence.textContent = error instanceof Error ? error.message : "Graph failed.";
+        return;
+      }
+      view = emptyQueryGraph();
+    }
     graph?.destroy();
     graph = mountGraph(graphHost, view, (node) => {
       evidence.textContent = JSON.stringify(nodeFields(node), null, 2);
@@ -229,6 +261,13 @@ function eventPayload(event: TraceEvent): Record<string, unknown> {
     sequence: event.sequence,
     duration_ms: event.duration_ms,
     payload: event.payload,
+  };
+}
+
+function emptyQueryGraph(): GraphView {
+  return {
+    nodes: [{ id: "query", kind: "query", label: "query" }],
+    edges: [],
   };
 }
 

@@ -84,16 +84,34 @@ def list_traces() -> list[dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT
-                e.trace_id,
-                MIN(e.received_at) AS first_seen,
-                MAX(e.received_at) AS last_seen,
-                COUNT(*) AS event_count,
-                BOOL_OR(e.event->>'event_type' = 'trace_failed') AS failed,
-                r.query IS NOT NULL AS inspector_run
-            FROM trace_events e
-            LEFT JOIN inspector_runs r ON r.trace_id = e.trace_id
-            GROUP BY e.trace_id, r.query
-            ORDER BY MAX(e.received_at) DESC
+                trace_id,
+                MIN(first_seen) AS first_seen,
+                MAX(last_seen) AS last_seen,
+                SUM(event_count) AS event_count,
+                BOOL_OR(failed) AS failed,
+                BOOL_OR(inspector_run) AS inspector_run
+            FROM (
+                SELECT
+                    e.trace_id,
+                    MIN(e.received_at) AS first_seen,
+                    MAX(e.received_at) AS last_seen,
+                    COUNT(*) AS event_count,
+                    BOOL_OR(e.event->>'event_type' = 'trace_failed') AS failed,
+                    FALSE AS inspector_run
+                FROM trace_events e
+                GROUP BY e.trace_id
+                UNION ALL
+                SELECT
+                    r.trace_id,
+                    r.created_at,
+                    r.created_at,
+                    0,
+                    FALSE,
+                    TRUE
+                FROM inspector_runs r
+            ) AS traces
+            GROUP BY trace_id
+            ORDER BY MAX(last_seen) DESC
             """
         ).fetchall()
     return [_serialize_trace_row(row) for row in rows]
