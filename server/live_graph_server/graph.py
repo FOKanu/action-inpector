@@ -9,10 +9,16 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
     nodes: dict[str, dict[str, Any]] = {}
     edges: list[dict[str, Any]] = []
     seen_edges: set[tuple[str, str, str]] = set()
+    channel_for_chunk: dict[str, str] = {}
+    dense_channel: str | None = None
 
     def add_node(node_id: str, **attrs: Any) -> None:
         current = nodes.get(node_id, {"id": node_id})
         current.update({key: value for key, value in attrs.items() if value is not None})
+        if current.get("document_id"):
+            current["label"] = current["document_id"]
+        elif "label" not in current:
+            current["label"] = current.get("chunk_id") or node_id
         nodes[node_id] = current
 
     def add_edge(source: str, target: str, kind: str, **attrs: Any) -> None:
@@ -23,6 +29,15 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
         edge = {"source": source, "target": target, "kind": kind}
         edge.update({name: value for name, value in attrs.items() if value is not None})
         edges.append(edge)
+
+    def remember_channel(name: str) -> str:
+        nonlocal dense_channel
+        channel_id = f"channel:{name}"
+        add_node(channel_id, kind="channel", label=name)
+        add_edge("query", channel_id, "retrieved")
+        if name == "dense":
+            dense_channel = name
+        return channel_id
 
     query_id = "query"
     add_node(query_id, kind="query", label="query")
@@ -36,11 +51,19 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
                 intent=payload.get("intent"),
                 action=payload.get("action"),
             )
+        if event_type in {"retrieval_started", "retrieval_completed"}:
+            channel = payload.get("channel")
+            if isinstance(channel, str) and channel:
+                remember_channel(channel)
+        if event_type == "fusion_completed":
+            channels = payload.get("channels")
+            if isinstance(channels, dict):
+                for name, count in channels.items():
+                    if isinstance(count, int | float) and count > 0 and str(name):
+                        remember_channel(str(name))
         if event_type == "candidate_batch":
             channel = str(payload.get("channel") or "unknown")
-            channel_id = f"channel:{channel}"
-            add_node(channel_id, kind="channel", label=channel)
-            add_edge(query_id, channel_id, "retrieved")
+            channel_id = remember_channel(channel)
             for candidate in payload.get("candidates") or []:
                 if not isinstance(candidate, dict):
                     continue
@@ -48,6 +71,7 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
                 document_id = str(candidate.get("document_id") or "")
                 if not chunk_id:
                     continue
+                channel_for_chunk[chunk_id] = channel
                 node_id = f"chunk:{chunk_id}"
                 add_node(
                     node_id,
@@ -99,7 +123,11 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
                     excluded=kept is False,
                     exclusion="rerank_rejected" if kept is False else None,
                 )
-                add_edge(query_id, node_id, "reranked", kept=kept)
+                channel_name = channel_for_chunk.get(chunk_id) or dense_channel
+                if channel_name:
+                    add_edge(f"channel:{channel_name}", node_id, "reranked", kept=kept)
+                else:
+                    add_edge(query_id, node_id, "reranked", kept=kept)
         if event_type == "context_assembled":
             kept: set[str] = set()
             for passage in payload.get("passages") or []:
@@ -109,16 +137,26 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
                 if not chunk_id:
                     continue
                 kept.add(chunk_id)
+                document_id = passage.get("document_id")
                 node_id = f"chunk:{chunk_id}"
                 add_node(
                     node_id,
                     kind="chunk",
                     chunk_id=chunk_id,
-                    document_id=passage.get("document_id"),
+                    document_id=document_id,
                     excluded=False,
                     in_context=True,
                 )
                 add_edge(query_id, node_id, "in_context")
+                if document_id:
+                    doc_node = f"document:{document_id}"
+                    add_node(
+                        doc_node,
+                        kind="document",
+                        label=str(document_id),
+                        document_id=str(document_id),
+                    )
+                    add_edge(node_id, doc_node, "from_document")
             for node in nodes.values():
                 if node.get("kind") == "chunk" and node.get("chunk_id") not in kept:
                     node["excluded"] = True

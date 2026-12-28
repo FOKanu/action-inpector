@@ -23,6 +23,16 @@
       <input id="compare" type="checkbox" />
       Compare two stored traces
     </label>
+    <ul class="legend" aria-label="Graph legend">
+      <li><span class="cue cue-query"></span> query: ellipse, solid border, badge query</li>
+      <li><span class="cue cue-channel"></span> channel: diamond, solid border, badge source</li>
+      <li><span class="cue cue-candidate"></span> candidate: rectangle, solid border, badge candidate</li>
+      <li><span class="cue cue-context"></span> in context: rounded rectangle, solid border, badge in context</li>
+      <li><span class="cue cue-excluded"></span> excluded: rectangle, dashed border, badge excluded</li>
+      <li><span class="cue cue-cited"></span> cited: octagon, solid border, badge cited</li>
+      <li><span class="cue cue-document"></span> document: hexagon, dotted border, badge document</li>
+      <li><span class="cue cue-selected"></span> selected: star, double border, badge selected</li>
+    </ul>
     <div id="boards" class="boards"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

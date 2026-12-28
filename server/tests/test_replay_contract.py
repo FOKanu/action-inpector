@@ -84,6 +84,104 @@ def test_graph_marks_rerank_rejects_as_excluded() -> None:
     assert chunks["dropped-1"]["exclusion"] == "rerank_rejected"
 
 
+def test_graph_draws_dense_channel_without_candidate_batch() -> None:
+    graph = build_graph(
+        [
+            _event("t1", 0, "retrieval_started", {"channel": "dense", "limit": 30}),
+            _event("t1", 1, "retrieval_completed", {"channel": "dense", "returned": 2}),
+            _event(
+                "t1",
+                2,
+                "reranking_completed",
+                {
+                    "output": [
+                        {"chunk_id": "c1", "kept": True, "score": 0.9},
+                        {"chunk_id": "c2", "kept": False, "score": 0.1},
+                    ]
+                },
+            ),
+            _event(
+                "t1",
+                3,
+                "context_assembled",
+                {"passages": [{"chunk_id": "c1", "document_id": "KB-ADM-012"}]},
+            ),
+            _event("t1", 4, "generation_completed", {"cited_ids": ["KB-ADM-012"]}),
+        ]
+    )
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    assert nodes["channel:dense"]["kind"] == "channel"
+    assert nodes["chunk:c1"]["label"] == "KB-ADM-012"
+    assert nodes["chunk:c2"]["label"] == "c2"
+    assert any(
+        edge["source"] == "channel:dense"
+        and edge["target"] == "chunk:c1"
+        and edge["kind"] == "reranked"
+        for edge in graph["edges"]
+    )
+    assert any(
+        edge["source"] == "chunk:c1"
+        and edge["target"] == "document:KB-ADM-012"
+        and edge["kind"] == "from_document"
+        for edge in graph["edges"]
+    )
+    assert any(
+        edge["kind"] == "cited" and edge["target"] == "document:KB-ADM-012"
+        for edge in graph["edges"]
+    )
+    assert all(edge["kind"] != "graph_expanded" for edge in graph["edges"])
+
+
+def test_graph_fusion_names_only_positive_channels() -> None:
+    graph = build_graph(
+        [
+            _event(
+                "t1",
+                0,
+                "fusion_completed",
+                {"channels": {"dense": 2, "keyword": 0, "metadata": 1}},
+            )
+        ]
+    )
+    labels = {node["label"] for node in graph["nodes"] if node.get("kind") == "channel"}
+    assert labels == {"dense", "metadata"}
+
+
+def test_rerank_uses_the_candidate_channel_when_events_name_it() -> None:
+    graph = build_graph(
+        [
+            _event("t1", 0, "retrieval_started", {"channel": "dense", "limit": 30}),
+            _event(
+                "t1",
+                1,
+                "candidate_batch",
+                {
+                    "channel": "keyword",
+                    "candidates": [{"chunk_id": "c1", "document_id": "KB-1", "rank": 1}],
+                },
+            ),
+            _event(
+                "t1",
+                2,
+                "reranking_completed",
+                {"output": [{"chunk_id": "c1", "kept": True, "score": 0.7}]},
+            ),
+        ]
+    )
+    assert any(
+        edge["source"] == "channel:keyword"
+        and edge["target"] == "chunk:c1"
+        and edge["kind"] == "reranked"
+        for edge in graph["edges"]
+    )
+    assert not any(
+        edge["source"] == "channel:dense"
+        and edge["target"] == "chunk:c1"
+        and edge["kind"] == "reranked"
+        for edge in graph["edges"]
+    )
+
+
 def test_graph_does_not_invent_hops_without_graph_expanded() -> None:
     graph = build_graph(
         [

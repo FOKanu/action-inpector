@@ -87,6 +87,65 @@ select {
   outline: 1px dashed #334155;
 }
 
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cue {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #1f2937;
+  background: #f8fafc;
+  flex: 0 0 auto;
+}
+
+.cue-query {
+  border-radius: 50%;
+}
+
+.cue-channel {
+  transform: rotate(45deg);
+}
+
+.cue-candidate {
+  border-radius: 0;
+}
+
+.cue-context {
+  border-radius: 4px;
+}
+
+.cue-excluded {
+  border-style: dashed;
+}
+
+.cue-cited {
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
+
+.cue-document {
+  border-style: dotted;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+}
+
+.cue-selected {
+  border-style: double;
+  border-width: 3px;
+  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+}
+
 .graph {
   height: 360px;
   border: 1px solid #cbd5e1;

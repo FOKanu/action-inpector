@@ -1,11 +1,15 @@
 import cytoscape, { type Core, type StylesheetJson } from "cytoscape";
 
-import type { GraphNode, GraphView } from "./types";
+import type { GraphEdge, GraphNode, GraphView } from "./types";
+
+export type GraphSelection =
+  | { type: "node"; node: GraphNode }
+  | { type: "edge"; edge: GraphEdge };
 
 export function mountGraph(
   container: HTMLElement,
   graph: GraphView,
-  onSelect: (node: GraphNode) => void,
+  onSelect: (selection: GraphSelection) => void,
 ): Core {
   const nodes = graph.nodes.map((node) => {
     const cue = visualCue(node);
@@ -27,6 +31,7 @@ export function mountGraph(
         action: node.action ?? "",
         shape: cue.shape,
         borderStyle: cue.border,
+        badge: cue.badge,
         badgeLabel: `${cue.badge}\n${node.label ?? node.id}`,
       },
     };
@@ -38,12 +43,17 @@ export function mountGraph(
       target: edge.target,
       kind: edge.kind,
       relation: edge.relation ?? "",
+      rank: edge.rank ?? "",
+      kept: edge.kept === undefined ? "" : edge.kept ? 1 : 0,
     },
   }));
   const cy = cytoscape({
     container,
     elements: [...nodes, ...edges],
-    layout: { name: "breadthfirst", directed: true, padding: 12 },
+    layout: { name: "cose", animate: false, padding: 16 },
+    userPanningEnabled: true,
+    userZoomingEnabled: true,
+    autoungrabify: false,
     style: [
       {
         selector: "node",
@@ -74,6 +84,15 @@ export function mountGraph(
         style: { "background-color": "#dbeafe" },
       },
       {
+        selector: "node:selected",
+        style: {
+          shape: "star",
+          "border-style": "double",
+          "border-width": 5,
+          label: "data(selectedLabel)",
+        },
+      },
+      {
         selector: "edge",
         style: {
           width: 2,
@@ -90,12 +109,56 @@ export function mountGraph(
         selector: "edge[kind = 'graph_expanded']",
         style: { "line-style": "dashed", label: "graph" },
       },
+      {
+        selector: "edge:selected",
+        style: {
+          width: 4,
+          "line-style": "dotted",
+          label: "selected",
+        },
+      },
     ] as StylesheetJson,
   });
+  cy.nodes().forEach((node) => {
+    node.data("selectedLabel", `selected\n${node.data("badge")}\n${node.data("label")}`);
+  });
   cy.on("tap", "node", (event) => {
-    onSelect(event.target.data() as GraphNode);
+    onSelect({ type: "node", node: nodeFromData(event.target.data()) });
+  });
+  cy.on("tap", "edge", (event) => {
+    const data = event.target.data() as Record<string, unknown>;
+    onSelect({
+      type: "edge",
+      edge: {
+        source: String(data.source ?? ""),
+        target: String(data.target ?? ""),
+        kind: String(data.kind ?? ""),
+        relation: data.relation ? String(data.relation) : undefined,
+        rank: data.rank === "" || data.rank === undefined ? undefined : Number(data.rank),
+        kept: data.kept === "" || data.kept === undefined ? undefined : data.kept === 1,
+      },
+    });
   });
   return cy;
+}
+
+function nodeFromData(data: Record<string, unknown>): GraphNode {
+  return {
+    id: String(data.id ?? ""),
+    kind: data.kind ? String(data.kind) : undefined,
+    label: data.label ? String(data.label) : undefined,
+    excluded: data.excluded === 1,
+    exclusion: data.exclusion ? String(data.exclusion) : undefined,
+    in_context: data.in_context === 1,
+    cited: data.cited === 1,
+    chunk_id: data.chunk_id ? String(data.chunk_id) : undefined,
+    document_id: data.document_id ? String(data.document_id) : undefined,
+    heading: data.heading ? String(data.heading) : undefined,
+    rank: data.rank === "" || data.rank === undefined ? undefined : Number(data.rank),
+    score: data.score === "" || data.score === undefined ? undefined : Number(data.score),
+    intent: data.intent ? String(data.intent) : undefined,
+    action: data.action ? String(data.action) : undefined,
+  };
 }
 
 function visualCue(node: GraphNode): { shape: string; border: string; badge: string } {

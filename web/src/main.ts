@@ -6,7 +6,7 @@ import {
   streamEvents,
   submitRun,
 } from "./api";
-import { mountGraph } from "./graphView";
+import { mountGraph, type GraphSelection } from "./graphView";
 import { summarize } from "./metrics";
 import type { GraphNode, GraphView, TraceEvent, TraceSummary } from "./types";
 
@@ -189,8 +189,8 @@ function createBoard(parent: HTMLElement, name: string) {
       view = emptyQueryGraph();
     }
     graph?.destroy();
-    graph = mountGraph(graphHost, view, (node) => {
-      evidence.textContent = JSON.stringify(nodeFields(node), null, 2);
+    graph = mountGraph(graphHost, view, (selection) => {
+      evidence.textContent = JSON.stringify(selectionFields(selection), null, 2);
     });
   }
 
@@ -269,6 +269,21 @@ function emptyQueryGraph(): GraphView {
     nodes: [{ id: "query", kind: "query", label: "query" }],
     edges: [],
   };
+}
+
+function selectionFields(selection: GraphSelection): Record<string, unknown> {
+  if (selection.type === "edge") {
+    const edge = selection.edge;
+    return {
+      kind: edge.kind,
+      source: edge.source,
+      target: edge.target,
+      relation: edge.relation ?? null,
+      rank: edge.rank ?? null,
+      kept: edge.kept ?? null,
+    };
+  }
+  return nodeFields(selection.node);
 }
 
 function nodeFields(node: GraphNode): Record<string, unknown> {
