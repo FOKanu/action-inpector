@@ -1,0 +1,48 @@
+# Dev-only inspector. Separate from the Info Hub Compose project `infohub`.
+name: infohub-live-graph
+
+services:
+  db:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_USER: ${LIVE_GRAPH_POSTGRES_USER:-livegraph}
+      POSTGRES_PASSWORD: ${LIVE_GRAPH_POSTGRES_PASSWORD:-livegraph}
+      POSTGRES_DB: ${LIVE_GRAPH_POSTGRES_DB:-livegraph}
+    ports:
+      - "127.0.0.1:${LIVE_GRAPH_POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - live_graph_pg:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    networks:
+      - live_graph
+
+  server:
+    profiles: ["server"]
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${LIVE_GRAPH_POSTGRES_USER:-livegraph}:${LIVE_GRAPH_POSTGRES_PASSWORD:-livegraph}@db:5432/${LIVE_GRAPH_POSTGRES_DB:-livegraph}
+      INFOHUB_DATABASE_URL: ${INFOHUB_DATABASE_URL:-}
+      LIVE_GRAPH_HOST: "0.0.0.0"
+      LIVE_GRAPH_PORT: "8090"
+    ports:
+      - "127.0.0.1:8090:8090"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - live_graph
+
+networks:
+  live_graph:
+    name: infohub-live-graph
+
+volumes:
+  live_graph_pg:
