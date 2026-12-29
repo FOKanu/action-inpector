@@ -4,7 +4,7 @@
 
 ```bash
 cd backend
-uv run python -m infohub.core.export_trace_schema ../live_graph/schema/trace-event.v1.json
+uv run python -m infohub.core.export_trace_schema <path-to-Action-Inspector>/schema/trace-event.v1.json
 ```
 
 Do not invent a second event schema.

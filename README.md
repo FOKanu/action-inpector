@@ -44,9 +44,13 @@ uv run python -m infohub.core.export_trace_schema trace-event.v1.json
 
 The UI can place two stored traces side by side. That view does not change `/api/v1/chat`.
 
+## Trace excerpts
+
+Development traces may carry redacted corpus excerpts, capped at 240 characters (`DEC-012`). Before any production use, clear the backend `TODO(pre-deploy)` restriction, `TD-004`, and `GATE-001`: excerpts become public-documents-only, and student or staff documents contribute KB-IDs only.
+
 ## Start
 
-From `live_graph/`:
+From the Action Inspector repository root:
 
 ```bash
 docker compose up -d db
@@ -54,7 +58,7 @@ docker compose up -d db
 
 Copy `.env.example` to `.env` locally. Do not commit `.env`.
 
-From `live_graph/server/`:
+From `server/`:
 
 ```bash
 uv sync
@@ -65,7 +69,7 @@ Set `INFOHUB_CHAT_BASE_URL` only after rechecking the live chat port.
 
 ## UI
 
-From `live_graph/web/`:
+From `web/`:
 
 ```bash
 npm run typecheck
