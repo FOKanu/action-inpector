@@ -5,5 +5,8 @@
 **/__pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
+**/.ruff_cache/
+*.log
 web/node_modules/
 web/dist/
