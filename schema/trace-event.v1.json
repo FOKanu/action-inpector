@@ -65,9 +65,140 @@
       "title": "Duration Ms"
     },
     "payload": {
-      "additionalProperties": true,
       "title": "Payload",
-      "type": "object"
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "channel": {
+          "type": "string"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "chunk_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "document_id": {
+                "type": "string"
+              },
+              "rank": {
+                "type": "integer"
+              },
+              "score": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "raw_score": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "section_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "heading": {
+                "type": "string"
+              },
+              "programme": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "language": {
+                "type": "string"
+              },
+              "excerpt": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "hops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "relation": {
+                "type": "string"
+              },
+              "verified": {
+                "type": "boolean"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "appended": {
+                "type": "boolean"
+              },
+              "dropped_as_already_present": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "relation": {
+                "type": "string"
+              },
+              "verified": {
+                "type": "boolean"
+              },
+              "depth": {
+                "type": "integer"
+              },
+              "appended": {
+                "type": "boolean"
+              },
+              "dropped_as_already_present": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [
