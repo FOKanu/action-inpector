@@ -146,6 +146,61 @@ select {
   clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
 }
 
+.cue-section {
+  border-style: dashed;
+  border-radius: 4px;
+}
+
+.cue-programme {
+  border-radius: 8px 8px 2px 2px;
+}
+
+.edge-cue {
+  width: 28px;
+  height: 0;
+  border-top: 2px solid #334155;
+  flex: 0 0 auto;
+}
+
+.edge-fused,
+.edge-belongs-to {
+  border-top-style: dashed;
+}
+
+.edge-belongs-to {
+  border-top-width: 1px;
+}
+
+.edge-reranked,
+.edge-graph {
+  border-top-style: dotted;
+}
+
+.edge-in-context,
+.edge-graph {
+  border-top-width: 4px;
+}
+
+#compare-diff {
+  margin: 16px 0;
+  overflow: auto;
+}
+
+#compare-diff table {
+  border-collapse: collapse;
+  margin: 0 16px 16px 0;
+  display: inline-table;
+  background: white;
+}
+
+#compare-diff th,
+#compare-diff td {
+  border: 1px solid #cbd5e1;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  text-align: left;
+}
+
 .graph {
   height: 360px;
   border: 1px solid #cbd5e1;

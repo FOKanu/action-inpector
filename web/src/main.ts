@@ -6,6 +6,7 @@ import {
   streamEvents,
   submitRun,
 } from "./api";
+import { diffTraces } from "./compare";
 import { mountGraph, type GraphSelection } from "./graphView";
 import { summarize } from "./metrics";
 import type { GraphNode, GraphView, TraceEvent, TraceSummary } from "./types";
@@ -19,11 +20,19 @@ if (!boards || !compare || !runForm || !runStatus) {
   throw new Error("Inspector page is missing its root elements.");
 }
 
+const compareToggle = compare;
+
+const diffHost = document.createElement("section");
+diffHost.id = "compare-diff";
+diffHost.hidden = true;
+boards.after(diffHost);
+
 const panels = [createBoard(boards, "A"), createBoard(boards, "B")];
 
 compare.addEventListener("change", () => {
   boards.classList.toggle("comparing", compare.checked);
   panels[1].root.hidden = !compare.checked;
+  renderDiff();
 });
 
 runForm.addEventListener("submit", (event) => {
@@ -106,6 +115,7 @@ function createBoard(parent: HTMLElement, name: string) {
       await draw(traceId, events[events.length - 1]?.sequence);
     }
     void watchRun(traceId, stream.signal);
+    renderDiff();
     void streamEvents(traceId, null, (event) => {
       if (events.some((item) => item.event_id === event.event_id)) {
         return;
@@ -115,6 +125,7 @@ function createBoard(parent: HTMLElement, name: string) {
       renderTimeline();
       showEvent(events.length - 1);
       void draw(traceId, events.at(-1)?.sequence);
+      renderDiff();
     }, stream.signal).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") {
         return;
@@ -201,7 +212,61 @@ function createBoard(parent: HTMLElement, name: string) {
     });
   }
 
-  return { root, load, select };
+  return {
+    root,
+    load,
+    select,
+    events: () => events,
+  };
+}
+
+function renderDiff(): void {
+  if (!compareToggle.checked) {
+    diffHost.hidden = true;
+    diffHost.replaceChildren();
+    return;
+  }
+  const left = panels[0].events();
+  const right = panels[1].events();
+  diffHost.hidden = false;
+  if (left.length === 0 || right.length === 0) {
+    diffHost.textContent = "Select two stored traces to compare IDs, ranks, and latency.";
+    return;
+  }
+  const diff = diffTraces(left, right);
+  const rankTable = document.createElement("table");
+  rankTable.innerHTML =
+    "<caption>ID and rank diff</caption><thead><tr><th>ID</th><th>kind</th><th>rank A</th><th>rank B</th><th>rank change</th><th>presence</th></tr></thead>";
+  const rankBody = document.createElement("tbody");
+  for (const row of diff.rows) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${escapeHtml(row.id)}</td><td>${row.kind}</td><td>${showRank(row.rankA)}</td><td>${showRank(row.rankB)}</td><td>${showRank(row.rankChange)}</td><td>${row.presence}</td>`;
+    rankBody.append(tr);
+  }
+  rankTable.append(rankBody);
+  const latencyTable = document.createElement("table");
+  latencyTable.innerHTML =
+    "<caption>Per-stage latency</caption><thead><tr><th>stage</th><th>A ms</th><th>B ms</th></tr></thead>";
+  const latencyBody = document.createElement("tbody");
+  for (const row of diff.latency) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${escapeHtml(row.stage)}</td><td>${showRank(row.msA)}</td><td>${showRank(row.msB)}</td>`;
+    latencyBody.append(tr);
+  }
+  latencyTable.append(latencyBody);
+  diffHost.replaceChildren(rankTable, latencyTable);
+}
+
+function showRank(value: number | null): string {
+  return value === null ? "—" : String(Math.round(value * 100) / 100);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 async function refreshLists(prefer: string | null): Promise<void> {
@@ -288,6 +353,8 @@ function selectionFields(selection: GraphSelection): Record<string, unknown> {
       relation: edge.relation ?? null,
       rank: edge.rank ?? null,
       kept: edge.kept ?? null,
+      verified: edge.verified ?? null,
+      label: edge.label ?? null,
     };
   }
   return nodeFields(selection.node);
@@ -309,5 +376,9 @@ function nodeFields(node: GraphNode): Record<string, unknown> {
     score: node.score,
     intent: node.intent,
     action: node.action,
+    channels: node.channel_badge ?? node.channels ?? null,
+    programme: node.programme ?? null,
+    section_id: node.section_id ?? null,
+    parent: node.parent ?? null,
   };
 }

@@ -121,8 +121,12 @@ def test_graph_draws_dense_channel_without_candidate_batch() -> None:
     )
     assert any(
         edge["source"] == "chunk:c1"
-        and edge["target"] == "document:KB-ADM-012"
-        and edge["kind"] == "from_document"
+        and edge["kind"] == "belongs_to"
+        and str(edge["target"]).startswith("section:KB-ADM-012:")
+        for edge in graph["edges"]
+    )
+    assert any(
+        edge["kind"] == "belongs_to" and edge["target"] == "document:KB-ADM-012"
         for edge in graph["edges"]
     )
     assert any(
@@ -180,6 +184,96 @@ def test_rerank_uses_the_candidate_channel_when_events_name_it() -> None:
         and edge["kind"] == "reranked"
         for edge in graph["edges"]
     )
+
+
+def test_graph_adds_section_programme_and_named_edges() -> None:
+    graph = build_graph(
+        [
+            _event(
+                "t1",
+                0,
+                "candidate_batch",
+                {
+                    "channel": "dense",
+                    "candidates": [
+                        {
+                            "chunk_id": "c1",
+                            "document_id": "KB-ADS-010",
+                            "heading": "Admission",
+                            "rank": 1,
+                            "score": 0.12,
+                            "section_id": 2,
+                            "programme": "gd",
+                            "language": "de",
+                        }
+                    ],
+                },
+            ),
+            _event(
+                "t1",
+                1,
+                "candidate_batch",
+                {
+                    "channel": "keyword",
+                    "candidates": [
+                        {
+                            "chunk_id": "c1",
+                            "document_id": "KB-ADS-010",
+                            "rank": 3,
+                            "section_id": 2,
+                            "programme": "gd",
+                        }
+                    ],
+                },
+            ),
+            _event(
+                "t1",
+                2,
+                "candidate_batch",
+                {
+                    "channel": "fusion",
+                    "candidates": [
+                        {"chunk_id": "c1", "document_id": "KB-ADS-010", "rank": 1, "score": 0.03}
+                    ],
+                },
+            ),
+            _event(
+                "t1",
+                3,
+                "graph_expanded",
+                {
+                    "hops": [
+                        {
+                            "from": "KB-ADS-010",
+                            "to": "KB-ADS-003",
+                            "relation": "REFERENCES",
+                            "verified": True,
+                            "depth": 1,
+                            "appended": True,
+                            "dropped_as_already_present": False,
+                        }
+                    ]
+                },
+            ),
+        ]
+    )
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    assert nodes["section:KB-ADS-010:2"]["kind"] == "section"
+    assert nodes["chunk:c1"]["parent"] == "section:KB-ADS-010:2"
+    assert nodes["programme:gd"]["kind"] == "programme"
+    assert nodes["chunk:c1"]["channels"] == ["dense", "fts"]
+    assert nodes["chunk:c1"]["channel_badge"] == "dense+fts"
+    kinds = {(edge["source"], edge["target"], edge["kind"]) for edge in graph["edges"]}
+    assert ("channel:dense", "chunk:c1", "retrieved_by") in kinds
+    assert ("channel:keyword", "chunk:c1", "retrieved_by") in kinds
+    assert ("channel:fusion", "chunk:c1", "fused") in kinds
+    assert ("chunk:c1", "section:KB-ADS-010:2", "belongs_to") in kinds
+    assert ("section:KB-ADS-010:2", "document:KB-ADS-010", "belongs_to") in kinds
+    assert ("document:KB-ADS-010", "programme:gd", "belongs_to") in kinds
+    hop = next(edge for edge in graph["edges"] if edge["kind"] == "graph_expanded")
+    assert hop["relation"] == "REFERENCES"
+    assert hop["verified"] is True
+    assert hop["label"] == "REFERENCES verified"
 
 
 def test_graph_does_not_invent_hops_without_graph_expanded() -> None:

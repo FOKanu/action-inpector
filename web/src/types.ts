@@ -42,6 +42,7 @@ export interface GraphNode {
   id: string;
   kind?: string;
   label?: string;
+  parent?: string;
   excluded?: boolean;
   exclusion?: string;
   in_context?: boolean;
@@ -53,6 +54,11 @@ export interface GraphNode {
   score?: number;
   intent?: string;
   action?: string;
+  channels?: string[];
+  channel_badge?: string;
+  programme?: string;
+  section_id?: string;
+  language?: string;
 }
 
 export interface GraphEdge {
@@ -62,6 +68,8 @@ export interface GraphEdge {
   rank?: number;
   relation?: string;
   kept?: boolean;
+  verified?: boolean;
+  label?: string;
 }
 
 export interface GraphView {
