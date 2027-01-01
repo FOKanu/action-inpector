@@ -60,8 +60,8 @@ def _validate_event(item: object, schema: dict[str, Any], index: int) -> dict[st
     if missing:
         raise ValueError(f"Event {index} is missing {', '.join(missing)}.")
     properties = schema.get("properties", {})
-    version = properties.get("schema_version", {}).get("const", "1.0")
-    if item.get("schema_version", version) != version:
+    version = item.get("schema_version", "1.0")
+    if version not in {"1.0", "1.1"}:
         raise ValueError(f"Event {index} has an unsupported schema_version.")
     if not isinstance(item["event_id"], str) or not item["event_id"]:
         raise ValueError(f"Event {index} needs a string event_id.")
@@ -98,6 +98,7 @@ def _validate_event(item: object, schema: dict[str, Any], index: int) -> dict[st
         "event_type": item["event_type"],
         "status": item["status"],
         "duration_ms": duration,
+        "kb_label": item.get("kb_label"),
         "payload": payload,
     }
 

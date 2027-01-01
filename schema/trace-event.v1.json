@@ -1,8 +1,8 @@
 {
   "properties": {
     "schema_version": {
-      "const": "1.0",
-      "default": "1.0",
+      "const": "1.1",
+      "default": "1.1",
       "title": "Schema Version",
       "type": "string"
     },
@@ -63,6 +63,15 @@
       ],
       "default": null,
       "title": "Duration Ms"
+    },
+    "kb_label": {
+      "default": "v1",
+      "enum": [
+        "v1",
+        "v2"
+      ],
+      "title": "Kb Label",
+      "type": "string"
     },
     "payload": {
       "title": "Payload",

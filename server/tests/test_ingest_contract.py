@@ -35,6 +35,12 @@ def test_validate_batch_accepts_backend_event() -> None:
     assert events[0]["event_type"] == "query_received"
 
 
+def test_validate_batch_accepts_schema_1_1_kb_label() -> None:
+    events = validate_batch([_event(schema_version="1.1", kb_label="v2")])
+    assert events[0]["schema_version"] == "1.1"
+    assert events[0]["kb_label"] == "v2"
+
+
 def test_validate_batch_rejects_forbidden_payload_keys() -> None:
     with pytest.raises(ValueError, match="forbidden key question"):
         validate_batch([_event(payload={"question": "secret"})])
