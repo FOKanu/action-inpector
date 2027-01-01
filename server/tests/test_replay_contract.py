@@ -33,6 +33,55 @@ def _event(
     }
 
 
+def test_replay_accepts_schema_1_1_and_1_2_events() -> None:
+    events_11 = [
+        {
+            **_event("t-11", 0, "query_received", {"length_chars": 4, "has_history": False}),
+            "schema_version": "1.1",
+            "kb_label": "v2",
+        }
+    ]
+    events_12 = [
+        {
+            **_event(
+                "t-12",
+                0,
+                "generation_completed",
+                {"cited_ids": [], "action": "answer", "internal_action": None},
+            ),
+            "schema_version": "1.2",
+            "kb_label": "v1",
+        }
+    ]
+    graph_11 = build_graph(events_11)
+    graph_12 = build_graph(events_12)
+    assert any(node.get("kind") == "query" for node in graph_11["nodes"])
+    query = next(node for node in graph_12["nodes"] if node.get("kind") == "query")
+    assert query["action"] == "answer"
+
+
+def test_graph_carries_generation_action_fields() -> None:
+    graph = build_graph(
+        [
+            _event(
+                "t1",
+                0,
+                "generation_completed",
+                {
+                    "cited_ids": [],
+                    "action": "abstain",
+                    "internal_action": "role_restricted",
+                    "restricted_probe": True,
+                },
+            )
+        ]
+    )
+    query = next(node for node in graph["nodes"] if node.get("kind") == "query")
+    assert query["action"] == "abstain"
+    assert query["internal_action"] == "role_restricted"
+    assert query["restricted_probe"] is True
+
+
 def test_graph_uses_only_stored_candidates_and_marks_excluded() -> None:
     events = [
         _event(

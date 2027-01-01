@@ -185,6 +185,8 @@ function createBoard(parent: HTMLElement, name: string) {
       ["kept", String(strip.kept)],
       ["rejected", String(strip.rejected)],
       ["abstained", strip.abstained ? "yes" : "no"],
+      ["action", strip.action ?? "none"],
+      ["internal_action", strip.internalAction ?? "none"],
       ["variant", strip.variant ?? "none"],
     ]) {
       const chip = document.createElement("span");
@@ -376,6 +378,8 @@ function nodeFields(node: GraphNode): Record<string, unknown> {
     score: node.score,
     intent: node.intent,
     action: node.action,
+    internal_action: node.internal_action ?? null,
+    restricted_probe: node.restricted_probe ?? null,
     channels: node.channel_badge ?? node.channels ?? null,
     programme: node.programme ?? null,
     section_id: node.section_id ?? null,

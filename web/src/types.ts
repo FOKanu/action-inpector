@@ -17,6 +17,7 @@ export interface TraceEvent {
   event_type: string;
   status: string;
   duration_ms: number | null;
+  kb_label?: string | null;
   payload: Record<string, unknown>;
 }
 
@@ -27,6 +28,7 @@ export interface InspectorRun {
   answer: string | null;
   citations: Array<Record<string, unknown>>;
   status: string;
+  action?: string | null;
 }
 
 export interface TraceDetail {
@@ -54,6 +56,8 @@ export interface GraphNode {
   score?: number;
   intent?: string;
   action?: string;
+  internal_action?: string;
+  restricted_probe?: boolean;
   channels?: string[];
   channel_badge?: string;
   programme?: string;

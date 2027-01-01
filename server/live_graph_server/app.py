@@ -225,4 +225,12 @@ async def _finish_run(trace_id: str, query: str, base: str) -> None:
     payload = response.json()
     citations = payload.get("citations") if isinstance(payload.get("citations"), list) else []
     answer = payload.get("content") if isinstance(payload.get("content"), str) else None
-    save_run(trace_id, query=query, answer=answer, citations=citations, status="completed")
+    action = payload.get("action") if isinstance(payload.get("action"), str) else None
+    save_run(
+        trace_id,
+        query=query,
+        answer=answer,
+        citations=citations,
+        status="completed",
+        action=action,
+    )

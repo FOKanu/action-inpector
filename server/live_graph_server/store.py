@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS inspector_runs (
     status text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS inspector_runs_created_at_idx ON inspector_runs (created_at);
+ALTER TABLE inspector_runs ADD COLUMN IF NOT EXISTS action text;
 """
 
 RETENTION = timedelta(hours=24)
@@ -170,19 +171,21 @@ def save_run(
     answer: str | None,
     citations: list[dict[str, Any]],
     status: str,
+    action: str | None = None,
 ) -> None:
     with connect() as conn:
         conn.execute(
             """
-            INSERT INTO inspector_runs (trace_id, query, answer, citations, status)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO inspector_runs (trace_id, query, answer, citations, status, action)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (trace_id) DO UPDATE SET
                 query = EXCLUDED.query,
                 answer = EXCLUDED.answer,
                 citations = EXCLUDED.citations,
-                status = EXCLUDED.status
+                status = EXCLUDED.status,
+                action = EXCLUDED.action
             """,
-            (trace_id, query, answer, Jsonb(citations), status),
+            (trace_id, query, answer, Jsonb(citations), status, action),
         )
         conn.commit()
 
@@ -191,7 +194,7 @@ def get_run(trace_id: str) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute(
             """
-            SELECT trace_id, created_at, query, answer, citations, status
+            SELECT trace_id, created_at, query, answer, citations, status, action
             FROM inspector_runs
             WHERE trace_id = %s
             """,
@@ -206,6 +209,7 @@ def get_run(trace_id: str) -> dict[str, Any] | None:
         "answer": row["answer"],
         "citations": row["citations"],
         "status": row["status"],
+        "action": row["action"],
     }
 
 

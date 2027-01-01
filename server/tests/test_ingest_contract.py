@@ -41,6 +41,32 @@ def test_validate_batch_accepts_schema_1_1_kb_label() -> None:
     assert events[0]["kb_label"] == "v2"
 
 
+def test_validate_batch_accepts_schema_1_0() -> None:
+    events = validate_batch([_event(schema_version="1.0")])
+    assert events[0]["schema_version"] == "1.0"
+
+
+def test_validate_batch_accepts_schema_1_2_action_fields() -> None:
+    events = validate_batch(
+        [
+            _event(
+                schema_version="1.2",
+                kb_label="v2",
+                event_type="generation_completed",
+                stage="generate",
+                payload={
+                    "cited_ids": [],
+                    "action": "abstain",
+                    "internal_action": "role_restricted",
+                    "restricted_probe": True,
+                },
+            )
+        ]
+    )
+    assert events[0]["schema_version"] == "1.2"
+    assert events[0]["payload"]["internal_action"] == "role_restricted"
+
+
 def test_validate_batch_rejects_forbidden_payload_keys() -> None:
     with pytest.raises(ValueError, match="forbidden key question"):
         validate_batch([_event(payload={"question": "secret"})])

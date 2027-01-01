@@ -264,6 +264,12 @@ def build_graph(events: list[dict[str, Any]]) -> dict[str, Any]:
                     node["excluded"] = True
                     node["exclusion"] = "not_in_context"
         if event_type == "generation_completed":
+            add_node(
+                query_id,
+                action=payload.get("action"),
+                internal_action=payload.get("internal_action"),
+                restricted_probe=payload.get("restricted_probe"),
+            )
             for document_id in payload.get("cited_ids") or []:
                 doc_node = f"document:{document_id}"
                 add_node(doc_node, kind="document", document_id=str(document_id), cited=True)

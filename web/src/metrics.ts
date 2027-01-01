@@ -8,9 +8,9 @@ export interface MetricStrip {
   rejected: number;
   abstained: boolean;
   variant: string | null;
+  action: string | null;
+  internalAction: string | null;
 }
-
-const ABSTENTION = ["published source", "veröffentlichte quelle"];
 
 export function summarize(
   events: TraceEvent[],
@@ -22,6 +22,8 @@ export function summarize(
   let rejected = 0;
   let abstained = false;
   let variant: string | null = null;
+  let action: string | null = null;
+  let internalAction: string | null = null;
   const channels: string[] = [];
   for (const event of events) {
     if (typeof event.duration_ms === "number") {
@@ -62,11 +64,22 @@ export function summarize(
         abstained = true;
       }
     }
+    if (event.event_type === "generation_completed") {
+      if (typeof payload.action === "string" && payload.action) {
+        action = payload.action;
+      }
+      if (typeof payload.internal_action === "string" && payload.internal_action) {
+        internalAction = payload.internal_action;
+      }
+      if (payload.action === "abstain" || payload.action === "login_required") {
+        abstained = true;
+      }
+      if (payload.internal_action === "role_restricted") {
+        abstained = true;
+      }
+    }
   }
-  const spoken = (answer ?? "").toLowerCase();
-  if (ABSTENTION.some((phrase) => spoken.includes(phrase))) {
-    abstained = true;
-  }
+  void answer;
   return {
     stageMs: Math.round(stageMs),
     candidates,
@@ -75,6 +88,8 @@ export function summarize(
     rejected,
     abstained,
     variant,
+    action,
+    internalAction,
   };
 }
 
